@@ -5,6 +5,8 @@ from typing import Any, Protocol
 
 from .tools import ToolRegistry
 
+import re
+
 SYSTEM_PROMPT = (
     "You answer questions about a sample application catalog. "
     "Use the tools to find and read entities. Answer only from tool results; "
@@ -62,3 +64,30 @@ async def run_agent(
 
 def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
+
+
+async def stream_agent(client, registry, question, history=None, max_iterations=6):
+    """Yields (event, data) pairs: tool, token, done."""
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *(history or []),
+                {"role": "user", "content": question}]
+    sources: list[str] = []
+    for _ in range(max_iterations):
+        message = await client.chat(messages, tools=registry.schemas)
+        messages.append(message)
+        calls = message.get("tool_calls") or []
+        if not calls:
+            answer = message.get("content", "")
+            for piece in re.findall(r"\S+\s*", answer):
+                yield "token", {"text": piece}
+            yield "done", {"answer": answer, "sources": _unique(sources), "truncated": False}
+            return
+        for call in calls:
+            name = call["function"]["name"]
+            arguments = call["function"].get("arguments") or {}
+            result = await registry.call(name, arguments)
+            sources.extend(result.entity_ids)
+            yield "tool", {"tool": name, "arguments": arguments}
+            messages.append({"role": "tool", "tool_name": name, "content": result.content})
+    note = "Stopped: the tool-call limit was reached before an answer was produced."
+    yield "token", {"text": note}
+    yield "done", {"answer": note, "sources": _unique(sources), "truncated": True}
