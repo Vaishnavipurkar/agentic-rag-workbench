@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Agentic RAG Workbench</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+    #log { border: 1px solid #ccc; border-radius: 6px; padding: 1rem; min-height: 220px; white-space: pre-wrap; }
+    .tool { color: #666; font-size: .85rem; }
+    .user { font-weight: 600; margin-top: .75rem; }
+    form { display: flex; gap: .5rem; margin-top: 1rem; }
+    input[type=text] { flex: 1; padding: .5rem; }
+    #key { width: 10rem; flex: none; }
+  </style>
+</head>
+<body>
+  <h1>Agentic RAG Workbench</h1>
+  <div id="log"></div>
+  <form id="form">
+    <input id="key" type="password" placeholder="API key (if set)">
+    <input id="q" type="text" placeholder="Ask about the catalog..." required>
+    <button>Ask</button>
+  </form>
+<script>
+let conversationId = null;
+const log = document.getElementById("log");
+
+function add(text, cls) {
+  const div = document.createElement("div");
+  if (cls) div.className = cls;
+  div.textContent = text;
+  log.appendChild(div);
+  return div;
+}
+
+function handle(event, data, state) {
+  if (event === "meta") conversationId = data.conversation_id;
+  else if (event === "tool") add(`tool: ${data.tool} ${JSON.stringify(data.arguments)}`, "tool");
+  else if (event === "token") {
+    state.answer = state.answer || add("");
+    state.answer.textContent += data.text;
+  } else if (event === "done" && data.sources.length) add(`sources: ${data.sources.join(", ")}`, "tool");
+  else if (event === "error") add(`error: ${data.message}`, "tool");
+}
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = document.getElementById("q");
+  const question = input.value.trim();
+  input.value = "";
+  add(question, "user");
+
+  const headers = { "Content-Type": "application/json" };
+  const key = document.getElementById("key").value;
+  if (key) headers["X-API-Key"] = key;
+
+  const response = await fetch("/assistant/stream", {
+    method: "POST", headers,
+    body: JSON.stringify({ question, conversation_id: conversationId }),
+  });
+  if (!response.ok) { add(`error: HTTP ${response.status}`, "tool"); return; }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const state = {};
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop();
+    for (const part of parts) {
+      const event = /^event: (.*)$/m.exec(part)?.[1];
+      const data = /^data: (.*)$/m.exec(part)?.[1];
+      if (event && data) handle(event, JSON.parse(data), state);
+    }
+  }
+});
+</script>
+</body>
+</html>
