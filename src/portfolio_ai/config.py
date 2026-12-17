@@ -25,4 +25,5 @@ def load_settings() -> Settings:
         catalog_path=Path(os.getenv("CATALOG_PATH", ROOT / "data" / "catalog.json")),
         audit_path=Path(os.getenv("AUDIT_PATH", ROOT / "data" / "audit.jsonl")),
         max_tool_iterations=int(os.getenv("MAX_TOOL_ITERATIONS", "6")),
+        db_path=Path(os.getenv("DB_PATH", ROOT / "data" / "workbench.sqlite")),
     )
