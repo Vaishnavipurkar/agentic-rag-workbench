@@ -1,0 +1,4 @@
+{"query": "how much is owed on a bill", "expected": "invoice"}
+{"query": "who submitted the service request", "expected": "case"}
+{"query": "primary contact email", "expected": "customer"}
+{"query": "how urgent is a request", "expected": "case"}
