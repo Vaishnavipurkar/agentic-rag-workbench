@@ -71,7 +71,7 @@ class ToolRegistry:
             if name == "get_entity":
                 entity_id = str(arguments.get("entity_id", ""))
                 entity = self._catalog.entity(entity_id)
-                return ToolResult(json.dumps(entity), [entity_id])
+                return ToolResult(json.dumps(entity), [entity["id"]])
             return _error(f"unknown tool: {name}")
         except KeyError as exc:
             return _error(str(exc))

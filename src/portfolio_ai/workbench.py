@@ -27,13 +27,17 @@ class Proposal:
 class Workbench:
     """Approval-gated change workflow with drift protection, dry-run and an audit trail."""
 
-    def __init__(self, catalog: Catalog, audit_path: Path, dry_run: bool = False):
+    def __init__(self, catalog: Catalog, audit_path: Path, dry_run: bool = False,
+                 store: Any = None):
+        self.store = store
         self.catalog = catalog
         self.audit_path = Path(audit_path)
         self.dry_run = dry_run
         self.proposals: dict[str, Proposal] = {}
 
     def _audit(self, event: str, proposal: Proposal, **extra: Any) -> None:
+        if self.store:
+            self.store.save_proposal(asdict(proposal))
         self.audit_path.parent.mkdir(parents=True, exist_ok=True)
         record = {"ts": time.time(), "event": event, "proposal": proposal.id,
                   "entity": proposal.entity_id, **extra}
@@ -41,10 +45,13 @@ class Workbench:
             handle.write(json.dumps(record) + "\n")
 
     def get(self, proposal_id: str) -> Proposal:
-        try:
+        if proposal_id in self.proposals:
             return self.proposals[proposal_id]
-        except KeyError:
-            raise KeyError(f"Unknown proposal: {proposal_id}") from None
+        data = self.store.load_proposal(proposal_id) if self.store else None
+        if data is None:
+            raise KeyError(f"Unknown proposal: {proposal_id}")
+        proposal = self.proposals[proposal_id] = Proposal(**data)
+        return proposal
 
     def propose(self, entity_id: str, request: str, description: str) -> Proposal:
         entity = self.catalog.entity(entity_id)
