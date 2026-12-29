@@ -21,14 +21,8 @@ class Catalog:
         ]
 
     def entity(self, entity_id: str) -> dict[str, Any]:
-        entities = self.read().get("entities", [])
-        for entity in entities:
+        for entity in self.read().get("entities", []):
             if entity["id"] == entity_id:
-                return entity
-        # Models often send the display name ("Customer") instead of the id ("customer").
-        wanted = str(entity_id).strip().casefold()
-        for entity in entities:
-            if wanted in (entity["id"].casefold(), str(entity.get("name", "")).casefold()):
                 return entity
         raise KeyError(f"Unknown entity: {entity_id}")
 

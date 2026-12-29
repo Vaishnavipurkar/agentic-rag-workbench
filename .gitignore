@@ -5,7 +5,4 @@ __pycache__/
 .env
 *.tmp
 data/audit.jsonl
-.vs/
-*.egg-info/
-data/*.sqlite*
-/.vs/CopilotSnapshots/7B4BD89AB4EEB94B94EC187E901F49A9
+data/*.sqlit
