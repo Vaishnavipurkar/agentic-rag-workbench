@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .tools import ToolRegistry
-
-import re
 
 SYSTEM_PROMPT = (
     "You answer questions about a sample application catalog. "
@@ -39,8 +39,8 @@ async def run_agent(
 
     for _ in range(max_iterations):
         message = await client.chat(messages, tools=registry.schemas)
-        messages.append(message)
-        calls = message.get("tool_calls") or []
+        calls = extract_tool_calls(message, registry)
+        _record_assistant(messages, message, calls)
 
         if not calls:
             return AgentResult(message.get("content", ""), _unique(sources), steps)
@@ -48,7 +48,7 @@ async def run_agent(
         for call in calls:
             function = call["function"]
             name = function["name"]
-            arguments = function.get("arguments") or {}
+            arguments = function["arguments"]
             result = await registry.call(name, arguments)
             sources.extend(result.entity_ids)
             steps.append({"tool": name, "arguments": arguments})
@@ -66,6 +66,62 @@ def _unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def _as_arguments(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _call_from_object(obj: Any, known: set[str]) -> dict[str, Any] | None:
+    if not isinstance(obj, dict):
+        return None
+    if isinstance(obj.get("function"), dict):
+        obj = obj["function"]
+    name = obj.get("name")
+    if name not in known:
+        return None
+    return {"function": {"name": name,
+                         "arguments": _as_arguments(obj.get("arguments", obj.get("parameters")))}}
+
+
+def extract_tool_calls(message: dict[str, Any], registry: ToolRegistry) -> list[dict[str, Any]]:
+    """Returns the tool calls in a model message.
+
+    Smaller local models often emit the call as JSON text in `content` instead of the
+    structured `tool_calls` field; that text is a request to run a tool, not an answer.
+    """
+    known = {s["function"]["name"] for s in registry.schemas}
+    native = message.get("tool_calls") or []
+    if native:
+        return [{"function": {"name": c["function"]["name"],
+                              "arguments": _as_arguments(c["function"].get("arguments"))}}
+                for c in native]
+    text = (message.get("content") or "").strip()
+    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
+    if fenced:
+        text = fenced.group(1)
+    if not text.startswith(("{", "[")):
+        return []
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return []
+    objects = parsed if isinstance(parsed, list) else [parsed]
+    calls = [_call_from_object(o, known) for o in objects]
+    return calls if calls and all(calls) else []
+
+
+def _record_assistant(messages: list[dict[str, Any]], message: dict[str, Any],
+                      calls: list[dict[str, Any]]) -> None:
+    if message.get("tool_calls") or not calls:
+        messages.append(message)
+    else:
+        messages.append({"role": "assistant", "content": "", "tool_calls": calls})
+
+
 async def stream_agent(client, registry, question, history=None, max_iterations=6):
     """Yields (event, data) pairs: tool, token, done."""
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, *(history or []),
@@ -73,8 +129,8 @@ async def stream_agent(client, registry, question, history=None, max_iterations=
     sources: list[str] = []
     for _ in range(max_iterations):
         message = await client.chat(messages, tools=registry.schemas)
-        messages.append(message)
-        calls = message.get("tool_calls") or []
+        calls = extract_tool_calls(message, registry)
+        _record_assistant(messages, message, calls)
         if not calls:
             answer = message.get("content", "")
             for piece in re.findall(r"\S+\s*", answer):
@@ -83,7 +139,7 @@ async def stream_agent(client, registry, question, history=None, max_iterations=
             return
         for call in calls:
             name = call["function"]["name"]
-            arguments = call["function"].get("arguments") or {}
+            arguments = call["function"]["arguments"]
             result = await registry.call(name, arguments)
             sources.extend(result.entity_ids)
             yield "tool", {"tool": name, "arguments": arguments}
