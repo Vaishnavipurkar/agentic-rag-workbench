@@ -15,6 +15,7 @@ class Settings:
     catalog_path: Path
     audit_path: Path
     max_tool_iterations: int
+    db_path: Path
 
 
 def load_settings() -> Settings:
