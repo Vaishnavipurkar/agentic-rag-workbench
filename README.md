@@ -311,21 +311,6 @@ python scripts/eval_retrieval.py
 
 The script reports `hit@1`, `hit@3`, and mean reciprocal rank (MRR) with lexical re-scoring disabled and enabled. Record the results and the model used when publishing; retrieval metrics can vary with the embedding model and dataset.
 
-### Recorded results
-
-Run with embedding model `nomic-embed-text` and chat model `qwen2.5-coder:7b` (via Ollama) on `data/eval/retrieval.jsonl`:
-
-| Ranking                 | Hit@1 | Hit@3 | MRR  |
-|-------------------------|-------|-------|------|
-| Dense only              | 0.75  | 1.00  | 0.88 |
-| Dense + lexical re-rank | 1.00  | 1.00  | 1.00 |
-
-- Dense retrieval alone ranked the correct entity first for 75% of queries.
-- Both methods had the correct entity in the top three for every query.
-- Lexical re-ranking ranked the correct entity first for every query.
-
-The dataset is small, so these scores show the approach works on this sample. They are not a production quality guarantee. The evaluation script only uses the embedding model; the chat model is listed to record the environment.
-
 ## Tests
 
 Run the tests:
